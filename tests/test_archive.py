@@ -104,15 +104,34 @@ def test_bit_flip_inside_stored_zip_member_hits_crc(tree: Path, tmp_path: Path) 
     assert r.paths("missing") == set()  # reported once, as unreadable
 
 
-def test_truncated_archive_reports_archive_error(tree: Path, tmp_path: Path) -> None:
+def _member_offsets(path: Path, name: str) -> tuple[int, int]:
+    with tarfile.open(path) as tf:
+        m = tf.getmember(name)
+        return m.offset, m.offset_data
+
+
+@pytest.mark.parametrize("cut", ["tar-in-data", "tar-at-header", "tar-in-padding", "gz", "bz2", "xz", "zip"])
+def test_truncated_archive_reports_archive_error(tree: Path, tmp_path: Path, cut: str) -> None:
     m = scan(tree)
-    dest = tmp_path / "cut.tar.gz"
-    write_tar(tree, m, dest)
+    fmt = {"gz": "w:gz", "bz2": "w:bz2", "xz": "w:xz"}.get(cut, "w")
+    dest = tmp_path / f"cut-{cut}.bin"
+    write_zip(tree, m, dest) if cut == "zip" else write_tar(tree, m, dest, mode=fmt)
     data = dest.read_bytes()
-    dest.write_bytes(data[: len(data) // 2])
+    if cut == "tar-in-data":  # inside a middle member's data
+        size = len(data[: _member_offsets(dest, "office/d2/s0/file2.bin")[1] + 100])
+    elif cut == "tar-at-header":  # exactly where a middle member's header starts
+        size = _member_offsets(dest, "office/d2/s0/file2.bin")[0]
+    elif cut == "tar-in-padding":  # after the last member, before the end-of-archive block
+        with tarfile.open(dest) as tf:
+            last = tf.getmembers()[-1]
+        size = last.offset_data + last.size
+    else:
+        size = len(data) // 2
+    dest.write_bytes(data[:size])
     r = verify_archive(m, dest)
-    assert r.counts().get("archive_error") == 1
-    assert r.counts().get("missing", 0) > 0
+    assert r.counts().get("archive_error") == 1, r.diffs[:3]
+    if cut != "tar-in-padding":
+        assert r.counts().get("missing", 0) > 0
 
 
 @pytest.mark.parametrize(

@@ -6,9 +6,12 @@ restore folder (zip-slip, absolute paths, drive letters, escaping links) are fla
 
 from __future__ import annotations
 
+import bz2
+import gzip
 import os
 import posixpath
 import re
+import struct
 import tarfile
 import time
 import zipfile
@@ -25,7 +28,7 @@ try:
 except ImportError:  # pragma: no cover - Python built without lzma
     _LZMA_ERRORS = ()
 
-_READ_ERRORS = (OSError, EOFError, zlib.error, zipfile.BadZipFile, tarfile.TarError, *_LZMA_ERRORS)
+_READ_ERRORS = (OSError, EOFError, zlib.error, struct.error, zipfile.BadZipFile, tarfile.TarError, *_LZMA_ERRORS)
 _DRIVE = re.compile(r"^[A-Za-z]:")
 
 
@@ -98,39 +101,82 @@ def _zip_members(path: str, chunk_size: int):
                                           f"({type(exc).__name__})"), None
 
 
+class _Counting:
+    """Read-only wrapper that counts decompressed bytes, so the end of the tar can be checked."""
+
+    def __init__(self, f) -> None:
+        self.f, self.n = f, 0
+
+    def read(self, size: int = -1) -> bytes:
+        b = self.f.read(size)
+        self.n += len(b)
+        return b
+
+
+def _decompressor(raw):
+    """Pick the stdlib decompressor from magic bytes. Using gzip/bz2/lzma file objects (not tarfile's
+    own stream decoder) makes a cut-off compressed stream raise EOFError on every Python version."""
+    head = raw.read(6)
+    raw.seek(0)
+    if head[:2] == b"\x1f\x8b":
+        return gzip.GzipFile(fileobj=raw, mode="rb")
+    if head[:3] == b"BZh":
+        return bz2.BZ2File(raw)
+    if head == b"\xfd7zXZ\x00":
+        if not _LZMA_ERRORS:
+            raise tarfile.CompressionError("this Python was built without lzma")
+        return lzma.LZMAFile(raw)
+    return raw
+
+
 def _tar_members(path: str, chunk_size: int):
-    # "r|*" is the streaming mode: one forward pass, no seeking, any of gz/bz2/xz or plain.
-    with tarfile.open(os_path(path), mode="r|*") as tf:
-        hashes: dict[str, Entry] = {}
-        for m in tf:
-            if m.isdir():
-                continue
-            name = _clean(m.name)
-            mtime = int(m.mtime * 1e9)
-            reason = unsafe_member_reason(m.name)
-            if reason:
-                yield m.name, None, reason
-                continue
-            if m.issym():
-                yield m.name, Entry(name, "symlink", 0, mtime, None, m.linkname), _link_reason(name, m.linkname)
-            elif m.islnk():
-                src = hashes.get(_clean(m.linkname))
-                reason = unsafe_member_reason(m.linkname) and f"hard link to {m.linkname!r} escapes the restore folder"
-                e = Entry(name, "file", src.size if src else 0, mtime, src.sha256 if src else None)
-                yield m.name, e, reason
-            elif m.isfile():
-                f = tf.extractfile(m)
-                digest, size = hash_stream(f, chunk_size) if f else (None, 0)
-                hashes[name] = e = Entry(name, "file", size, mtime, digest)
-                yield m.name, e, None
-            else:
-                yield m.name, None, "device or FIFO member: extraction would create a special file"
+    # Streaming mode ("r|"): one forward pass over the decompressed bytes, no seeking.
+    # Truncation is caught three ways: the decompressor hits EOF early, a member's data is shorter
+    # than its header says, or the stream ends without the zero-filled end-of-archive block.
+    with open(os_path(path), "rb") as raw:
+        stream = _Counting(_decompressor(raw))
+        with tarfile.open(fileobj=stream, mode="r|") as tf:
+            hashes: dict[str, Entry] = {}
+            for m in tf:
+                if m.isdir():
+                    continue
+                name = _clean(m.name)
+                mtime = int(m.mtime * 1e9)
+                reason = unsafe_member_reason(m.name)
+                if reason:
+                    yield m.name, None, reason
+                    continue
+                if m.issym():
+                    yield m.name, Entry(name, "symlink", 0, mtime, None, m.linkname), _link_reason(name, m.linkname)
+                elif m.islnk():
+                    src = hashes.get(_clean(m.linkname))
+                    reason = (unsafe_member_reason(m.linkname)
+                              and f"hard link to {m.linkname!r} escapes the restore folder")
+                    e = Entry(name, "file", src.size if src else 0, mtime, src.sha256 if src else None)
+                    yield m.name, e, reason
+                elif m.isfile():
+                    f = tf.extractfile(m)
+                    digest, size = hash_stream(f, chunk_size) if f else (None, 0)
+                    if size != m.size:
+                        raise tarfile.ReadError(f"member {m.name!r} has {size} of {m.size} bytes: "
+                                                "unexpected end of data")
+                    hashes[name] = e = Entry(name, "file", size, mtime, digest)
+                    yield m.name, e, None
+                else:
+                    yield m.name, None, "device or FIFO member: extraction would create a special file"
+            stopped_at = tf.offset
+        while stream.read(1 << 16):  # drain: a cut compressed stream raises EOFError here
+            pass
+        if stream.n < stopped_at + tarfile.BLOCKSIZE:
+            raise tarfile.ReadError("stream ends without the end-of-archive block")
 
 
 def scan_archive(path: str | os.PathLike[str], chunk_size: int = CHUNK_SIZE):
     """Return (mode, entries by raw name, dangerous diffs, other diffs, duplicate names)."""
     p = os.fspath(path)
-    mode = "zip" if zipfile.is_zipfile(os_path(p)) else "tar"
+    with open(os_path(p), "rb") as f:
+        looks_zip = f.read(4) == b"PK\x03\x04"
+    mode = "zip" if looks_zip or zipfile.is_zipfile(os_path(p)) else "tar"
     members = _zip_members(os_path(p), chunk_size) if mode == "zip" else _tar_members(p, chunk_size)
     entries: dict[str, Entry] = {}
     dangerous: list[Diff] = []
@@ -148,8 +194,8 @@ def scan_archive(path: str | os.PathLike[str], chunk_size: int = CHUNK_SIZE):
                 entries[item.path] = item
     except _READ_ERRORS as exc:
         other.append(Diff("archive_error", Path(p).name,
-                          f"archive stopped reading after {len(entries)} members ({type(exc).__name__}): "
-                          "truncated or corrupt"))
+                          f"archive stopped reading after {len(entries)} members, truncated or corrupt "
+                          f"({type(exc).__name__}: {str(exc)[:120]})"))
     return mode, entries, dangerous, other, dupes
 
 

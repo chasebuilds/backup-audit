@@ -271,17 +271,20 @@ def _dir_key(p: str) -> tuple[int, int]:
 def scan(root: str | os.PathLike[str], *, follow_symlinks: bool = False, hash_files: bool = True,
          long_path_limit: int = LONG_PATH_LIMIT, chunk_size: int = CHUNK_SIZE) -> Manifest:
     """Walk a tree and build its manifest. Symlinks (and Windows junctions) are recorded with
-    their target and not followed unless follow_symlinks is set; directory loops are skipped."""
+    their target and not followed unless follow_symlinks is set. When following, a link back to one
+    of its own ancestor folders is a loop and is skipped; two links to the same folder are both walked."""
     base = Path(root)
     if not base.is_dir():
         raise NotADirectoryError(f"not a directory: {base.name or root}")
     entries: dict[str, Entry] = {}
     errors: list[dict] = []
     start = os_path(base, force=True)
-    seen = {_dir_key(start)} if follow_symlinks else set()
-    stack = [(start, "")]
+    # Each stack item carries the (dev, inode) keys of its ancestors. A visited-set over the whole
+    # walk would wrongly treat "real/" and "link-to-real/" as a loop and drop one of them.
+    stack: list[tuple[str, str, tuple[tuple[int, int], ...]]] = [
+        (start, "", (_dir_key(start),) if follow_symlinks else ())]
     while stack:
-        abs_dir, rel_dir = stack.pop()
+        abs_dir, rel_dir, ancestors = stack.pop()
         try:
             with os.scandir(abs_dir) as it:
                 items = list(it)
@@ -296,13 +299,14 @@ def scan(root: str | os.PathLike[str], *, follow_symlinks: bool = False, hash_fi
                     st = de.stat(follow_symlinks=False)
                     entries[rel] = Entry(rel, "symlink", 0, st.st_mtime_ns, None, _readlink(de.path))
                 elif de.is_dir(follow_symlinks=follow_symlinks):
+                    chain = ancestors
                     if follow_symlinks:
                         key = _dir_key(de.path)
-                        if key in seen:
+                        if key in ancestors:
                             errors.append({"path": rel, "error": "directory loop skipped"})
                             continue
-                        seen.add(key)
-                    stack.append((de.path, rel))
+                        chain = (*ancestors, key)
+                    stack.append((de.path, rel, chain))
                 elif de.is_file(follow_symlinks=follow_symlinks):
                     st = de.stat(follow_symlinks=follow_symlinks)
                     digest, size = hash_file(de.path, chunk_size) if hash_files else (None, st.st_size)

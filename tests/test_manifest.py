@@ -194,6 +194,16 @@ def test_symlinks_recorded_not_followed(tmp_path: Path, can_symlink: None) -> No
     assert followed.entries["dirlink/data.txt"].sha256 == m.entries["real/data.txt"].sha256
 
 
+def test_two_links_to_one_folder_are_both_followed(tmp_path: Path, can_symlink: None) -> None:
+    root = tmp_path / "s"
+    write(root / "real" / "data.txt", b"data")
+    os.symlink("real", root / "a", target_is_directory=True)
+    os.symlink("real", root / "b", target_is_directory=True)
+    m = scan(root, follow_symlinks=True)
+    assert {"real/data.txt", "a/data.txt", "b/data.txt"} <= set(m.entries)
+    assert m.errors == []
+
+
 def test_symlink_loop_is_skipped(tmp_path: Path, can_symlink: None) -> None:
     root = tmp_path / "loop"
     write(root / "a" / "f.txt", b"x")

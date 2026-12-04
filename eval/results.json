@@ -1,0 +1,201 @@
+{
+  "env": {
+    "python": "3.14.3",
+    "os": "Windows",
+    "seeds": [
+      11,
+      22,
+      33
+    ],
+    "n_per_type": 20,
+    "tree": "modest: 420 files, about 10 MB per seed"
+  },
+  "detection": [
+    {
+      "fault": "tree: bit_flip",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree: truncation",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree: missing",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree: extra",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree --fast: bit_flip",
+      "injected": 60,
+      "exact": 0,
+      "any": 0,
+      "exact_rate": 0.0,
+      "any_rate": 0.0
+    },
+    {
+      "fault": "tree --fast: truncation",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree --fast: missing",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tree --fast: extra",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "zip: bit_flip",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "zip: truncation",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "zip: missing",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "zip: extra",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tar.xz: bit_flip",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tar.xz: truncation",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tar.xz: missing",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tar.xz: extra",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "tar member: bit_flip",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "unicode NFC/NFD twin (disk)",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "case collision pair (zip)",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "zip-slip / absolute member (zip)",
+      "injected": 72,
+      "exact": 72,
+      "any": 72,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    },
+    {
+      "fault": "traversal / escaping link (tar)",
+      "injected": 60,
+      "exact": 60,
+      "any": 60,
+      "exact_rate": 1.0,
+      "any_rate": 1.0
+    }
+  ],
+  "false_positives": {
+    "tree": 0,
+    "tree_fast": 0,
+    "zip": 0,
+    "tar.gz": 0,
+    "faulty_tree_other_paths": 0,
+    "faulty_zip_other_paths": 0,
+    "faulty_tarxz_other_paths": 0,
+    "plain_tar_other_paths": 0,
+    "evil_zip_safe_members_flagged": 0,
+    "evil_tar_safe_members_flagged": 0
+  },
+  "throughput_mb_s_median": {
+    "manifest_first_pass": 7.0,
+    "manifest_repeat": 65.4,
+    "verify_tar_gz": 181.9,
+    "hash_32mb_file": 1098.6
+  }
+}
